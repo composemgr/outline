@@ -1,0 +1,99 @@
+name: outline
+x-logging: &default-logging
+  options:
+    max-size: '5m'
+    max-file: '1'
+  driver: json-file
+
+services:
+  server:
+    image: outlinewiki/outline:latest
+    container_name: outline-server
+    domainname: ${BASE_DOMAIN_NAME:-example.com}
+    hostname: ${BASE_HOST_NAME:-$HOSTNAME}
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      CONTAINER_NAME: outline-server
+      HOSTNAME: ${BASE_HOST_NAME:-$HOSTNAME}
+      NODE_ENV: production
+      PORT: 3000
+      URL: https://${BASE_HOST_NAME:-$HOSTNAME}
+      # Application secrets
+      SECRET_KEY: ${APP_SECRET_KEY:-changeme_secret_key_min_32_chars}
+      UTILS_SECRET: ${APP_SECRET_TOKEN_32:-changeme_secret_token_32_chars}
+      # Database and cache
+      DATABASE_URL: postgres://${DB_USER_NAME:-outline}:${DB_USER_PASS:-changeme_db_password}@outline-db:5432/${DB_CREATE_DATABASE_NAME:-outline}
+      DATABASE_URL_TEST: postgres://${DB_USER_NAME:-outline}:${DB_USER_PASS:-changeme_db_password}@outline-db:5432/${DB_CREATE_DATABASE_NAME:-outline}
+      REDIS_URL: redis://outline-redis:6379
+      # Email
+      SMTP_HOST: ${EMAIL_SERVER_HOST:-172.17.0.1}
+      SMTP_PORT: ${EMAIL_SERVER_PORT:-587}
+      SMTP_USERNAME: ${EMAIL_SERVER_LOGIN_NAME:-}
+      SMTP_PASSWORD: ${EMAIL_SERVER_LOGIN_PASS:-}
+      SMTP_FROM_EMAIL: ${EMAIL_SERVER_MAIL_FROM:-no-reply@example.com}
+      SMTP_SECURE: "false"
+    volumes:
+      - './volumes/data/outline:/var/lib/outline/data:z'
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    labels:
+      - 'cloudflare.enable=true'
+      - 'cloudflare.service=http://outline-server:3000'
+      - 'cloudflare.hostname=${BASE_HOST_NAME:-$HOSTNAME}'
+    networks:
+      - outline
+      - cloudflare
+
+  db:
+    image: postgres:latest
+    container_name: outline-db
+    hostname: outline-db
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      CONTAINER_NAME: outline-db
+      POSTGRES_DB: ${DB_CREATE_DATABASE_NAME:-outline}
+      POSTGRES_USER: ${DB_USER_NAME:-outline}
+      POSTGRES_PASSWORD: ${DB_USER_PASS:-changeme_db_password}
+    volumes:
+      - './volumes/db/postgres/outline:/var/lib/postgresql/data:z'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - outline
+
+  redis:
+    image: redis:alpine
+    container_name: outline-redis
+    hostname: outline-redis
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      TZ: ${TZ:-America/New_York}
+      CONTAINER_NAME: outline-redis
+    healthcheck:
+      test: ['CMD', 'redis-cli', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - outline
+
+networks:
+  outline:
+    name: outline
+    external: false
+  cloudflare:
+    external: true
